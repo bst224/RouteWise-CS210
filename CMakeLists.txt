@@ -19,6 +19,11 @@ set(CLASS_FILES
         src/LinkedList.cpp
         src/OrderHashTable.cpp
         src/DeadlineTree.cpp
+        src/DeliveryQueue.cpp
+        src/RoadGraph.cpp
+        src/MinHeap.cpp
+        src/RoutePlanner.cpp
+        src/CostCalculator.cpp
         src/UndoStack.cpp
         src/MergeSort.cpp
         src/DeliveryManager.cpp

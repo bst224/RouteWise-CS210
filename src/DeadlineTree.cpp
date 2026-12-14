@@ -4,11 +4,12 @@
 
 #include <vector>
 
-// Binary search tree of orders, sorted by deadline.
+// AVL tree (a self-balancing binary search tree) of orders, sorted by deadline.
 // Ties are broken by priority (more urgent first), then by ID,
 // so every order has its own spot in the tree.
+// After every insert and remove, rotations keep the two sides of each node
+// within 1 level of each other, so insert, remove and search are always O(log n).
 // An in-order traversal gives the orders in deadline order.
-// Average O(log n) insert, search and remove. Worst case O(n) if the tree gets lopsided.
 class DeadlineTree {
 public:
     DeadlineTree() = default;
@@ -59,11 +60,17 @@ public:
         return count == 0;
     }
 
+    // Number of levels. An empty tree is 0.
+    int height() const {
+        return heightOf(root);
+    }
+
 private:
     struct Node {
         Order* order;
         Node* left;
         Node* right;
+        int height;
     };
 
     Node* root = nullptr;
@@ -84,16 +91,70 @@ private:
         return a.deadline == b.deadline && a.priority == b.priority && a.id == b.id;
     }
 
+    // ----- Balancing -----
+
+    static int heightOf(const Node* node) {
+        return node == nullptr ? 0 : node->height;
+    }
+
+    static void updateHeight(Node* node) {
+        int left = heightOf(node->left);
+        int right = heightOf(node->right);
+        node->height = 1 + (left > right ? left : right);
+    }
+
+    // The left child moves up and the node becomes its right child.
+    static Node* rotateRight(Node* node) {
+        Node* newTop = node->left;
+        node->left = newTop->right;
+        newTop->right = node;
+        updateHeight(node);
+        updateHeight(newTop);
+        return newTop;
+    }
+
+    // The right child moves up and the node becomes its left child.
+    static Node* rotateLeft(Node* node) {
+        Node* newTop = node->right;
+        node->right = newTop->left;
+        newTop->left = node;
+        updateHeight(node);
+        updateHeight(newTop);
+        return newTop;
+    }
+
+    // Fixes a node whose sides differ by 2 levels. Returns the new top of this subtree.
+    static Node* rebalance(Node* node) {
+        updateHeight(node);
+        int balance = heightOf(node->left) - heightOf(node->right);
+
+        if (balance > 1) {                                   // left side too tall
+            if (heightOf(node->left->left) < heightOf(node->left->right)) {
+                node->left = rotateLeft(node->left);         // left-right case
+            }
+            return rotateRight(node);
+        }
+        if (balance < -1) {                                  // right side too tall
+            if (heightOf(node->right->right) < heightOf(node->right->left)) {
+                node->right = rotateRight(node->right);      // right-left case
+            }
+            return rotateLeft(node);
+        }
+        return node;
+    }
+
+    // ----- Insert and remove -----
+
     Node* insert(Node* node, Order* order) {
         if (node == nullptr) {
-            return new Node{order, nullptr, nullptr};
+            return new Node{order, nullptr, nullptr, 1};
         }
         if (comesBefore(*order, *node->order)) {
             node->left = insert(node->left, order);
         } else {
             node->right = insert(node->right, order);
         }
-        return node;
+        return rebalance(node);
     }
 
     Node* remove(Node* node, const Order& key, bool& removed) {
@@ -107,24 +168,19 @@ private:
             } else {
                 node->right = remove(node->right, key, removed);
             }
-            return node;
+            return rebalance(node);
         }
 
         removed = true;
 
-        // Case 1 and 2: zero or one child, so the child takes this spot
-        if (node->left == nullptr) {
-            Node* child = node->right;
-            delete node;
-            return child;
-        }
-        if (node->right == nullptr) {
-            Node* child = node->left;
+        // Zero or one child: the child takes this spot
+        if (node->left == nullptr || node->right == nullptr) {
+            Node* child = node->left != nullptr ? node->left : node->right;
             delete node;
             return child;
         }
 
-        // Case 3: two children. Copy in the smallest order from the right side,
+        // Two children: copy in the smallest order from the right side,
         // then remove that order from the right side.
         Node* smallest = node->right;
         while (smallest->left != nullptr) {
@@ -133,8 +189,10 @@ private:
         node->order = smallest->order;
         bool ignored = false;
         node->right = remove(node->right, *smallest->order, ignored);
-        return node;
+        return rebalance(node);
     }
+
+    // ----- Walking the tree -----
 
     void inOrder(Node* node, std::vector<Order*>& result) const {
         if (node == nullptr) {

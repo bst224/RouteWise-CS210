@@ -120,6 +120,29 @@ public:
         return result;
     }
 
+    // Towns that still have pending orders, each one once, in the order the orders came in.
+    std::vector<std::string> pendingTowns() const {
+        std::vector<std::string> towns;
+        for (const LinkedList::Node* node = orders.getHead(); node != nullptr; node = node->next) {
+            if (!node->data.delivered && !contains(towns, node->data.destination)) {
+                towns.push_back(node->data.destination);
+            }
+        }
+        return towns;
+    }
+
+    // Marks every pending order going to this town as delivered. Returns how many there were.
+    int markDeliveredAt(const std::string& town) {
+        int marked = 0;
+        for (Order* order : tree.inOrder()) {
+            if (order->destination == town && !order->delivered) {
+                order->delivered = true;
+                marked++;
+            }
+        }
+        return marked;
+    }
+
     const LinkedList& getOrders() const {
         return orders;
     }
@@ -144,6 +167,15 @@ private:
     DeadlineTree tree;
     UndoStack undoStack;
     int nextId = 1001;
+
+    static bool contains(const std::vector<std::string>& list, const std::string& text) {
+        for (const std::string& item : list) {
+            if (item == text) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     // Puts an order into all three structures.
     void store(const Order& order) {

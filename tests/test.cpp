@@ -1,16 +1,22 @@
 // Small test runner for RouteWise. No framework needed:
 // each check prints PASS or FAIL, and the program returns 1 if anything failed.
 
+#include "../src/CostCalculator.cpp"
 #include "../src/DeadlineTree.cpp"
 #include "../src/DeliveryManager.cpp"
+#include "../src/DeliveryQueue.cpp"
 #include "../src/LinkedList.cpp"
 #include "../src/MergeSort.cpp"
+#include "../src/MinHeap.cpp"
 #include "../src/Order.cpp"
 #include "../src/OrderHashTable.cpp"
+#include "../src/RoadGraph.cpp"
+#include "../src/RoutePlanner.cpp"
 #include "../src/SampleData.cpp"
 #include "../src/UndoStack.cpp"
 
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -149,7 +155,7 @@ void testDeadlineTree() {
     check(idList(tree.inOrder()) == "2 4 3 1 5", "in-order gives deadline order, ties by priority");
     check(idList(tree.dueBy("12:00")) == "2 4 3", "dueBy returns orders due by 12:00");
 
-    check(tree.remove(a), "remove a node with two children");
+    check(tree.remove(a), "remove an order from the tree");
     check(idList(tree.inOrder()) == "2 4 3 5", "order is still sorted after removing");
     check(tree.remove(b), "remove the earliest order");
     check(!tree.remove(b), "removing it again fails");
@@ -235,6 +241,164 @@ void testEditDeleteUndo() {
     check(emptyManager.deleteOrder(only) && emptyManager.getOrders().isEmpty(), "delete the only order");
 }
 
+bool closeTo(double a, double b) {
+    return a - b < 0.001 && b - a < 0.001;
+}
+
+void testAvlBalance() {
+    std::cout << "\n[DeadlineTree balancing]\n";
+    // 15 orders added already sorted by deadline: a plain BST would be 15 levels tall
+    DeadlineTree tree;
+    Order orders[15];
+    for (int i = 0; i < 15; i++) {
+        orders[i] = makeOrder(i + 1, "Santee");
+        orders[i].deadline = (i + 8 < 10 ? "0" : "") + std::to_string(i + 8) + ":00";
+        tree.insert(&orders[i]);
+    }
+    check(tree.height() == 4, "15 sorted inserts give a tree only 4 levels tall");
+    check(tree.inOrder().front()->id == 1 && tree.inOrder().back()->id == 15, "still in deadline order");
+
+    for (int i = 0; i < 10; i++) {
+        tree.remove(orders[i]);
+    }
+    check(tree.size() == 5 && tree.height() <= 3, "stays balanced after removing 10 orders");
+    check(idList(tree.inOrder()) == "11 12 13 14 15", "the right 5 orders are left");
+}
+
+void testRoadGraph() {
+    std::cout << "\n[RoadGraph]\n";
+    RoadGraph graph;
+    loadRoadMap(graph);
+    check(graph.placeCount() == 7, "warehouse and 6 towns are loaded");
+    check(graph.roadsFrom(graph.indexOf("El Cajon")).size() == 5, "El Cajon has 5 roads");
+    check(graph.indexOf("Tijuana") == -1, "a town not on the map returns -1");
+    check(graph.addPlace("La Mesa") == graph.indexOf("La Mesa") && graph.placeCount() == 7,
+          "adding a place twice doesn't make a copy");
+    check(!graph.addRoad("La Mesa", "Tijuana", 5), "road to a missing place is rejected");
+    check(!graph.addRoad("La Mesa", "Santee", 0), "road with 0 miles is rejected");
+    check(!graph.addRoad("La Mesa", "La Mesa", 2), "road from a place to itself is rejected");
+}
+
+void testMinHeap() {
+    std::cout << "\n[MinHeap]\n";
+    MinHeap heap;
+    check(heap.isEmpty(), "new heap is empty");
+    double values[] = {7.5, 3, 9, 1, 4.5, 3, 12};
+    for (int i = 0; i < 7; i++) {
+        heap.push({values[i], i});
+    }
+    check(heap.size() == 7, "push seven items");
+
+    std::string popped;
+    while (!heap.isEmpty()) {
+        std::ostringstream text;
+        text << heap.pop().distance;
+        popped += text.str() + " ";
+    }
+    check(popped == "1 3 3 4.5 7.5 9 12 ", "pops come out smallest first");
+}
+
+void testShortestPath() {
+    std::cout << "\n[Dijkstra]\n";
+    RoadGraph graph;
+    loadRoadMap(graph);
+
+    Path path = shortestPath(graph, "Warehouse", "Spring Valley");
+    check(closeTo(path.miles, 10), "Warehouse to Spring Valley is 10.0 miles");
+    check(path.places.size() == 3 && path.places[1] == "La Mesa", "it goes through La Mesa");
+    check(closeTo(shortestPath(graph, "Lakeside", "Lemon Grove").miles, 15.5), "Lakeside to Lemon Grove is 15.5 miles");
+    check(closeTo(shortestPath(graph, "Santee", "Warehouse").miles, 15.5), "Santee to Warehouse is 15.5 miles");
+
+    Path same = shortestPath(graph, "La Mesa", "La Mesa");
+    check(closeTo(same.miles, 0) && same.places.size() == 1, "same start and end is 0 miles");
+    check(shortestPath(graph, "Warehouse", "Tijuana").miles == NO_PATH, "unknown place has no path");
+
+    graph.addPlace("Island");
+    check(shortestPath(graph, "Warehouse", "Island").miles == NO_PATH, "place with no roads has no path");
+}
+
+void testRoutes() {
+    std::cout << "\n[Routes]\n";
+    RoadGraph graph;
+    loadRoadMap(graph);
+    DeliveryManager manager;
+    loadSampleOrders(manager);
+    std::vector<std::string> towns = manager.pendingTowns();
+
+    Route original = routeInOrder(graph, WAREHOUSE, towns);
+    check(closeTo(original.miles, 70), "original order is 70.0 miles");
+
+    Route planned = bestRoute(graph, WAREHOUSE, towns);
+    check(closeTo(planned.miles, 47.5), "planned route is 47.5 miles");
+    std::string stops;
+    for (const std::string& stop : planned.stops) {
+        stops += stop + ", ";
+    }
+    check(stops == "Warehouse, La Mesa, Lemon Grove, Spring Valley, El Cajon, Santee, Lakeside, Warehouse, ",
+          "planned route visits the towns in the right order");
+
+    std::vector<std::string> one = {"El Cajon"};
+    check(closeTo(bestRoute(graph, WAREHOUSE, one).miles, 18), "one stop is there and back (18.0 miles)");
+    std::vector<std::string> none;
+    Route empty = bestRoute(graph, WAREHOUSE, none);
+    check(closeTo(empty.miles, 0) && empty.stops.size() == 2, "no stops is 0 miles");
+
+    // Two orders to the same town only make one stop
+    manager.addOrder("Customer G", "La Mesa", "Lamp", 3, "16:00");
+    check(manager.pendingTowns().size() == 6, "two orders to La Mesa are one stop");
+}
+
+void testDeliveryQueue() {
+    std::cout << "\n[DeliveryQueue]\n";
+    DeliveryQueue queue;
+    check(queue.isEmpty() && queue.size() == 0, "new queue is empty");
+
+    queue.enqueue("La Mesa");
+    queue.enqueue("Lemon Grove");
+    queue.enqueue("Santee");
+    check(queue.size() == 3 && queue.peek() == "La Mesa", "first stop added is at the front");
+    check(queue.dequeue() == "La Mesa" && queue.dequeue() == "Lemon Grove", "stops come out first in, first out");
+
+    queue.enqueue("Lakeside");
+    check(queue.stops().size() == 2 && queue.stops()[1] == "Lakeside", "new stop goes to the back");
+    queue.clear();
+    check(queue.isEmpty(), "clear empties the queue");
+    queue.enqueue("El Cajon");
+    check(queue.peek() == "El Cajon" && queue.size() == 1, "queue still works after clear");
+}
+
+void testDeliveries() {
+    std::cout << "\n[Completing deliveries]\n";
+    DeliveryManager manager;
+    loadSampleOrders(manager);
+    manager.addOrder("Customer G", "La Mesa", "Lamp", 3, "16:00");
+
+    check(manager.markDeliveredAt("La Mesa") == 2, "both La Mesa orders are delivered");
+    check(manager.countPending() == 5 && manager.countDelivered() == 2, "pending and completed counts update");
+    check(manager.markDeliveredAt("La Mesa") == 0, "delivering La Mesa again marks nothing");
+    check(manager.pendingTowns().size() == 5, "La Mesa is no longer a pending stop");
+
+    const char* rest[] = {"Santee", "El Cajon", "Spring Valley", "Lakeside", "Lemon Grove"};
+    for (const char* town : rest) {
+        manager.markDeliveredAt(town);
+    }
+    check(manager.countPending() == 0 && manager.pendingTowns().empty(), "after all stops nothing is pending");
+}
+
+void testCosts() {
+    std::cout << "\n[CostCalculator]\n";
+    CostCalculator costs;
+    check(closeTo(costs.gasCost(70), 15.75) && closeTo(costs.gasCost(47.5), 10.6875), "gas cost of both routes");
+    check(closeTo(costs.minutes(70) - costs.minutes(47.5), 45), "planned route saves 45 minutes");
+    check(closeTo(costs.gasCost(70) - costs.gasCost(47.5), 5.0625), "planned route saves $5.06");
+    check(closeTo(costs.gasCost(0), 0), "0 miles costs nothing");
+
+    check(!costs.setGasPrice(0) && !costs.setMpg(-5) && !costs.setSpeed(0), "0 and negative settings are rejected");
+    check(closeTo(costs.getGasPrice(), 4.50) && closeTo(costs.getMpg(), 20), "rejected settings keep the old values");
+    check(costs.setGasPrice(5) && costs.setMpg(25), "valid settings are saved");
+    check(closeTo(costs.gasCost(50), 10), "new settings are used (50 mi / 25 MPG * $5)");
+}
+
 int main() {
     std::cout << "RouteWise tests\n";
     testLinkedList();
@@ -245,6 +409,14 @@ int main() {
     testUndoStack();
     testMergeSort();
     testEditDeleteUndo();
+    testAvlBalance();
+    testRoadGraph();
+    testMinHeap();
+    testShortestPath();
+    testRoutes();
+    testDeliveryQueue();
+    testDeliveries();
+    testCosts();
 
     std::cout << "\n" << passed << " passed, " << failed << " failed\n";
     return failed == 0 ? 0 : 1;

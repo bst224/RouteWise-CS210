@@ -6,40 +6,7 @@ A delivery route planner for small businesses. CS 210 Data Structures final proj
 
 A lot of small businesses deliver orders in the same order customers placed them. The driver ends up going back and forth across town, which wastes gas and time, and customers with early deadlines can end up waiting.
 
-RouteWise keeps track of delivery orders and figures out a shorter order to drive them in. The route starts and ends at the warehouse, and the program shows how many miles, minutes and dollars of gas the new route saves compared to the original order.
-
-## Current status: build checkpoint (milestone 2)
-
-### Completed work
-
-- **Add order**: customer, product, destination (picked from the map's towns), priority 1-5, deadline HH:MM, with input checking
-- **View all orders**
-- **Search order by ID** with the hash table
-- **Edit order**: change the customer, product, destination, priority or deadline
-- **Delete order**, with a yes/no check first
-- **View orders by deadline** with the binary search tree
-- **View orders by priority** with merge sort
-- **Undo last change**: undoes the last add, edit or delete, and can be used again to go further back
-- Starts with 6 built-in sample orders
-- Test program with checks for every data structure and feature
-
-### Remaining work
-
-- `RoadGraph`: the road map as a weighted graph
-- `MinHeap` and Dijkstra's algorithm: shortest path between two places
-- Build the full route from the warehouse and back (nearest neighbor), and compare it to the original order
-- `DeliveryQueue`: driver schedule and "complete next delivery"
-- Cost report (miles, minutes, gas cost and savings) and settings for gas price, MPG and speed
-- More tests and a final sample run
-
-Menu options 9 to 13 print "not built yet" until then.
-
-### Known issues
-
-- Orders are not saved. Everything resets to the 6 sample orders when the program restarts.
-- Undoing a delete brings the order back at the end of the list, not in its old spot.
-- The deadline tree is not self-balancing. If orders are added in deadline order, it gets lopsided and becomes O(n) instead of O(log n). With a day's worth of orders this doesn't matter.
-- Order IDs are never reused, even after a delete or an undo.
+RouteWise keeps track of a day's delivery orders and plans a shorter route that starts and ends at the warehouse. It shows how many miles, minutes and dollars of gas the planned route saves compared to driving the orders in their original order.
 
 ## Build and run
 
@@ -58,47 +25,110 @@ cmake --build build
 
 On Windows the programs are `build\routewise.exe` and `build\routewise_tests.exe`.
 
-## Data structures
+The program starts with a built-in road map (the warehouse and 6 towns in East County San Diego) and 6 sample orders, so every option works right away.
 
-All written by hand. Only `std::string` and `std::vector` come from the standard library.
+## Menu
 
-| Structure | Class | Used for | Status |
+```
+ 1. Add order                    8. Undo last change
+ 2. View all orders              9. Shortest path between two places
+ 3. Search order by ID          10. Build delivery route
+ 4. Edit order                  11. Driver schedule / complete next delivery
+ 5. Delete order                12. Cost report
+ 6. View orders by deadline     13. Settings (gas price, MPG, speed)
+ 7. View orders by priority      0. Exit
+```
+
+## Where and why each data structure is used
+
+All of them are written by hand. Only `std::string` and `std::vector` come from the standard library.
+
+| Structure | Class | Where it's used | Why this one |
 |---|---|---|---|
-| Linked list | `LinkedList` | Stores all the orders | Done |
-| Hash table | `OrderHashTable` | Search for an order by ID (separate chaining, grows at 75% full) | Done |
-| Binary search tree | `DeadlineTree` | View orders sorted by deadline | Done |
-| Stack | `UndoStack` | Undo the last add, edit or delete | Done |
-| Queue | `DeliveryQueue` | Driver schedule, front is the next stop | Planned |
-| Weighted graph | `RoadGraph` | Road map: towns and roads with miles | Planned |
-| Min-heap | `MinHeap` | Used by Dijkstra's algorithm | Planned |
+| Linked list | `LinkedList` | Stores every order (add, view all) | Orders get added and deleted all day. A tail pointer makes adding O(1), and deleting doesn't shift anything. |
+| Hash table | `OrderHashTable` | Search by ID, and finding the order to edit or delete | Looking up an ID is O(1) on average instead of walking the whole list. Uses separate chaining and grows when it's 75% full. |
+| AVL tree (balanced BST) | `DeadlineTree` | View orders by deadline, and finding orders at a town when a stop is completed | An in-order walk gives the orders already sorted by deadline. Rotations keep it balanced, so it stays O(log n) even if orders come in deadline order. |
+| Stack | `UndoStack` | Undo last change | Undo should reverse the newest change first, which is exactly last in, first out. |
+| Queue | `DeliveryQueue` | Driver schedule | The driver does the stops in route order: first in, first out. The front is always the next stop. |
+| Weighted graph | `RoadGraph` | The road map | Towns are vertices and roads are edges with miles. An adjacency list fits because each town only has a few roads. |
+| Min-heap | `MinHeap` | Inside Dijkstra's algorithm | Dijkstra keeps needing the closest unvisited place. The heap gives it in O(log n) instead of searching every place. |
 
-The linked list owns the orders. The hash table and the tree only hold pointers to them, and `DeliveryManager` keeps all of them in sync on every add, edit, delete and undo.
+`DeliveryManager` owns the orders. The linked list holds them, the hash table and the tree just point to them, and every add, edit, delete and undo updates all three, so search and the sorted views always match.
 
 ## Algorithms
 
-| Algorithm | Used for | Status |
+| Algorithm | Where | Time |
 |---|---|---|
-| Hash table lookup | Search by ID, O(1) on average | Done |
-| BST in-order traversal | Orders by deadline, O(n) | Done |
-| Merge sort | Orders by priority, O(n log n) | Done |
-| Dijkstra's algorithm | Shortest path between two places | Planned |
-| Nearest neighbor | Full route from the warehouse and back | Planned |
+| Hash lookup (search) | Search by ID | O(1) average |
+| Linear search | Linked list remove, finding a place on the map | O(n) |
+| Merge sort | View orders by priority (ties go to the earlier deadline) | O(n log n) |
+| AVL insert/remove with rotations | Deadline tree | O(log n) |
+| Dijkstra's algorithm | Shortest path between two places, and the miles between stops | O((V + E) log V) |
+| Nearest neighbor (greedy) | Building the route: always drive to the closest town not visited yet | O(k² · Dijkstra) for k stops |
 
-## Time complexity
+Nearest neighbor is fast but not always the best possible route, so RouteWise also checks the original order and keeps whichever is shorter.
 
-| Operation | Time |
-|---|---|
-| Add order | O(1) list + O(1) hash + O(log n) tree on average |
-| Search by ID | O(1) on average |
-| Edit order | O(log n) on average (the order moves in the tree) |
-| Delete order | O(n) (the linked list has to find the node) |
-| View by deadline | O(n) |
-| View by priority | O(n log n) |
-| Undo | Same as the add, edit or delete it reverses |
+## Sample run
+
+Building the route for the 6 sample orders:
+
+```
+--- Build Delivery Route ---
+Original order (as the orders came in):
+  Warehouse -> Santee -> El Cajon -> Spring Valley -> Lakeside -> Lemon Grove -> La Mesa -> Warehouse
+  70.0 miles
+
+Planned route (nearest neighbor):
+  Warehouse -> La Mesa -> Lemon Grove -> Spring Valley -> El Cajon -> Santee -> Lakeside -> Warehouse
+  47.5 miles
+
+You save 22.5 miles.
+Driver schedule is ready with 6 stops (option 11).
+```
+
+Cost report with the default settings:
+
+```
+--- Cost Report ---
+Settings: $4.50/gallon, 20.00 MPG, 30.00 mph
+Comparing the 6 stops that are still pending.
+
+                 Miles   Minutes    Gas cost
+Original          70.0       140      $15.75
+Planned           47.5        95      $10.69
+Saved             22.5        45       $5.06
+
+The planned route drives 32.14% fewer miles.
+```
+
+Shortest path:
+
+```
+From: 1
+To: 4
+
+Warehouse -> La Mesa -> Spring Valley
+10.0 miles, about 20 minutes
+```
 
 ## Tests
 
-`tests/test.cpp` prints PASS or FAIL for every check and returns 1 if anything fails. It covers each data structure on its own (empty cases, collisions in the hash table, removing a tree node with two children, the stack order, sorting ties) and then the full flow: search, edit, delete, add and undoing all three.
+`tests/test.cpp` prints PASS or FAIL for every check and returns 1 if anything fails. There are 116 checks, all passing. They cover:
+
+- each data structure on its own, including empty cases, hash collisions, the tree staying balanced after 15 sorted inserts, stack and queue order, and the heap popping smallest first
+- Dijkstra's paths and miles, unknown places and a place with no roads
+- the full route: 70.0 miles in the original order and 47.5 miles planned
+- search, edit, delete, add and undoing all three
+- completing deliveries until nothing is pending
+- the cost math ($5.06 and 45 minutes saved), and rejecting settings of 0 or less
+
+## Known issues and limits
+
+- Orders aren't saved. The program goes back to the 6 sample orders every time it starts.
+- If you change orders after building the route, build it again (option 10) so the driver schedule matches.
+- Undoing a delete puts the order back at the end of the list, not in its old spot.
+- Nearest neighbor is a greedy algorithm, so on other maps it might not find the shortest possible route.
+- The road map is built in. Towns and roads can't be added from the menu.
 
 ## Project layout
 
@@ -111,10 +141,15 @@ src/
   Order.cpp             one delivery order
   LinkedList.cpp        list of all orders
   OrderHashTable.cpp    hash table for search by ID
-  DeadlineTree.cpp      binary search tree sorted by deadline
+  DeadlineTree.cpp      AVL tree sorted by deadline
   UndoStack.cpp         stack of changes for undo
   MergeSort.cpp         merge sort by priority
-  SampleData.cpp        built-in towns and sample orders
+  DeliveryQueue.cpp     queue for the driver schedule
+  RoadGraph.cpp         weighted graph of the road map
+  MinHeap.cpp           min-heap used by Dijkstra
+  RoutePlanner.cpp      Dijkstra and nearest neighbor
+  CostCalculator.cpp    miles to minutes and gas cost
+  SampleData.cpp        built-in road map and sample orders
 tests/
   test.cpp              small test runner
 ```

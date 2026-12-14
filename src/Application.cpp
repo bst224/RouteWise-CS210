@@ -1,11 +1,17 @@
 #pragma once
 
+#include "CostCalculator.cpp"
 #include "DeliveryManager.cpp"
+#include "DeliveryQueue.cpp"
+#include "RoadGraph.cpp"
+#include "RoutePlanner.cpp"
 #include "SampleData.cpp"
 
 #include <cstdlib>
+#include <iomanip>
 #include <iostream>
 #include <limits>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -14,6 +20,7 @@ class Application {
 public:
     Application() {
         loadSampleOrders(deliveries);
+        loadRoadMap(roads);
     }
 
     void run() {
@@ -34,16 +41,23 @@ public:
                 case 6:  viewByDeadline(); break;
                 case 7:  viewByPriority(); break;
                 case 8:  undoLastChange(); break;
+                case 9:  showShortestPath(); break;
+                case 10: buildRoute(); break;
+                case 11: driverSchedule(); break;
+                case 12: costReport(); break;
+                case 13: settings(); break;
                 case 0:
                     std::cout << "Goodbye!\n";
                     return;
-                default: notBuiltYet(); break;
             }
         }
     }
 
 private:
     DeliveryManager deliveries;
+    RoadGraph roads;
+    DeliveryQueue schedule;
+    CostCalculator costs;
 
     void printMenu() const {
         std::cout << "\n===== RouteWise =====\n";
@@ -190,8 +204,144 @@ private:
         }
     }
 
-    void notBuiltYet() const {
-        std::cout << "This option is not built yet. It is coming in the next milestone.\n";
+    void showShortestPath() const {
+        std::cout << "--- Shortest Path ---\n";
+        for (int i = 0; i < roads.placeCount(); i++) {
+            std::cout << "  " << (i + 1) << ". " << roads.nameOf(i) << "\n";
+        }
+        std::string from = roads.nameOf(readInt("From: ", 1, roads.placeCount()) - 1);
+        std::string to = roads.nameOf(readInt("To: ", 1, roads.placeCount()) - 1);
+
+        Path path = shortestPath(roads, from, to);
+        if (path.miles == NO_PATH) {
+            std::cout << "There is no road between " << from << " and " << to << ".\n";
+            return;
+        }
+        std::cout << "\n" << joinStops(path.places) << "\n";
+        std::cout << std::fixed << std::setprecision(1) << path.miles << " miles, about "
+                  << std::setprecision(0) << costs.minutes(path.miles) << " minutes\n";
+    }
+
+    void buildRoute() {
+        std::cout << "--- Build Delivery Route ---\n";
+        std::vector<std::string> towns = deliveries.pendingTowns();
+        if (towns.empty()) {
+            std::cout << "There are no pending deliveries, so there's nothing to plan.\n";
+            return;
+        }
+
+        Route original = routeInOrder(roads, WAREHOUSE, towns);
+        Route planned = bestRoute(roads, WAREHOUSE, towns);
+
+        std::cout << std::fixed << std::setprecision(1);
+        std::cout << "Original order (as the orders came in):\n";
+        std::cout << "  " << joinStops(original.stops) << "\n";
+        std::cout << "  " << original.miles << " miles\n\n";
+        std::cout << "Planned route (nearest neighbor):\n";
+        std::cout << "  " << joinStops(planned.stops) << "\n";
+        std::cout << "  " << planned.miles << " miles\n\n";
+        std::cout << "You save " << (original.miles - planned.miles) << " miles.\n";
+
+        // The driver's schedule is every town on the route, without the warehouse at each end
+        schedule.clear();
+        for (size_t i = 1; i + 1 < planned.stops.size(); i++) {
+            schedule.enqueue(planned.stops[i]);
+        }
+        std::cout << "Driver schedule is ready with " << schedule.size() << " stops (option 11).\n";
+    }
+
+    void driverSchedule() {
+        std::cout << "--- Driver Schedule ---\n";
+        if (schedule.isEmpty()) {
+            std::cout << "No stops scheduled. Build the route first (option 10).\n";
+            return;
+        }
+
+        std::vector<std::string> stops = schedule.stops();
+        for (size_t i = 0; i < stops.size(); i++) {
+            std::cout << "  " << (i + 1) << ". " << stops[i] << (i == 0 ? "   <- next stop" : "") << "\n";
+        }
+
+        int confirm = readInt("Mark " + schedule.peek() + " as delivered? (1 = yes, 0 = no): ", 0, 1);
+        if (confirm == 0) {
+            return;
+        }
+        std::string town = schedule.dequeue();
+        int delivered = deliveries.markDeliveredAt(town);
+        std::cout << "Delivered " << delivered << " order(s) in " << town << ".\n";
+        if (schedule.isEmpty()) {
+            std::cout << "All stops are done. The driver heads back to the " << WAREHOUSE << ".\n";
+        } else {
+            std::cout << "Next stop: " << schedule.peek() << "\n";
+        }
+    }
+
+    void costReport() const {
+        std::cout << "--- Cost Report ---\n";
+        std::vector<std::string> towns = deliveries.pendingTowns();
+        if (towns.empty()) {
+            std::cout << "There are no pending deliveries, so there's nothing to compare.\n";
+            return;
+        }
+
+        double before = routeInOrder(roads, WAREHOUSE, towns).miles;
+        double after = bestRoute(roads, WAREHOUSE, towns).miles;
+
+        std::cout << std::fixed << std::setprecision(2);
+        std::cout << "Settings: $" << costs.getGasPrice() << "/gallon, "
+                  << costs.getMpg() << " MPG, " << costs.getSpeed() << " mph\n";
+        std::cout << "Comparing the " << towns.size() << " stops that are still pending.\n\n";
+        std::cout << std::left << std::setw(12) << "" << std::right
+                  << std::setw(10) << "Miles" << std::setw(10) << "Minutes" << std::setw(12) << "Gas cost" << "\n";
+        printCostRow("Original", before, costs.minutes(before), costs.gasCost(before));
+        printCostRow("Planned", after, costs.minutes(after), costs.gasCost(after));
+        printCostRow("Saved", before - after, costs.minutes(before) - costs.minutes(after),
+                     costs.gasCost(before) - costs.gasCost(after));
+
+        double percent = (before - after) / before * 100;
+        std::cout << "\nThe planned route drives " << std::setprecision(2) << percent << "% fewer miles.\n";
+    }
+
+    static void printCostRow(const std::string& label, double miles, double minutes, double cost) {
+        std::ostringstream money;
+        money << "$" << std::fixed << std::setprecision(2) << cost;
+
+        std::cout << std::left << std::setw(12) << label << std::right << std::fixed
+                  << std::setw(10) << std::setprecision(1) << miles
+                  << std::setw(10) << std::setprecision(0) << minutes
+                  << std::setw(12) << money.str() << "\n";
+    }
+
+    void settings() {
+        std::cout << "--- Settings ---\n";
+        std::cout << std::fixed << std::setprecision(2);
+        std::cout << "  1. Gas price ($ per gallon): " << costs.getGasPrice() << "\n";
+        std::cout << "  2. Miles per gallon:         " << costs.getMpg() << "\n";
+        std::cout << "  3. Average speed (mph):      " << costs.getSpeed() << "\n";
+        std::cout << "  0. Back\n";
+        int choice = readInt("Pick one to change: ", 0, 3);
+        if (choice == 0) {
+            return;
+        }
+
+        double value = readPositive("New value: ");
+        if (choice == 1) {
+            costs.setGasPrice(value);
+        } else if (choice == 2) {
+            costs.setMpg(value);
+        } else {
+            costs.setSpeed(value);
+        }
+        std::cout << "Saved.\n";
+    }
+
+    // "Warehouse -> La Mesa -> Lemon Grove"
+    static std::string joinStops(const std::vector<std::string>& stops) {
+        std::string text;
+        for (size_t i = 0; i < stops.size(); i++) {
+            text += (i == 0 ? "" : " -> ") + stops[i];
+        }
+        return text;
     }
 
     // Destination has to be a town on the map, so the user picks it from a list.
@@ -248,6 +398,25 @@ private:
                 return text;
             }
             std::cout << "Please use the HH:MM format, like 09:30 or 14:00.\n";
+        }
+    }
+
+    // Keeps asking until the user types a number above 0, like 4.50.
+    static double readPositive(const std::string& prompt) {
+        while (true) {
+            std::cout << prompt;
+            double value;
+            if (std::cin >> value && value > 0) {
+                std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+                return value;
+            }
+            if (std::cin.eof()) {
+                std::cout << "\nInput closed. Exiting.\n";
+                std::exit(0);
+            }
+            std::cout << "Please enter a number bigger than 0.\n";
+            std::cin.clear();
+            std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
         }
     }
 };
