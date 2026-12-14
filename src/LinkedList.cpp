@@ -21,8 +21,9 @@ public:
     LinkedList(const LinkedList&) = delete;
     LinkedList& operator=(const LinkedList&) = delete;
 
-    // Adds an order to the end. O(1)
-    void append(const Order& order) {
+    // Adds an order to the end and returns a pointer to the stored copy. O(1)
+    // The pointer stays valid until that order is removed.
+    Order* append(const Order& order) {
         Node* node = new Node{order, nullptr};
         if (head == nullptr) {
             head = node;
@@ -32,6 +33,7 @@ public:
             tail = node;
         }
         count++;
+        return &node->data;
     }
 
     // Removes the order with this id. Returns false if it isn't in the list. O(n)

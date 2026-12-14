@@ -22,12 +22,18 @@ public:
 
         while (true) {
             printMenu();
-            int choice = readInt("Enter choice: ", 0, 11);
+            int choice = readInt("Enter choice: ", 0, 13);
             std::cout << "\n";
 
             switch (choice) {
                 case 1:  addOrder(); break;
                 case 2:  viewAllOrders(); break;
+                case 3:  searchOrder(); break;
+                case 4:  editOrder(); break;
+                case 5:  deleteOrder(); break;
+                case 6:  viewByDeadline(); break;
+                case 7:  viewByPriority(); break;
+                case 8:  undoLastChange(); break;
                 case 0:
                     std::cout << "Goodbye!\n";
                     return;
@@ -49,11 +55,13 @@ private:
         std::cout << " 4. Edit order\n";
         std::cout << " 5. Delete order\n";
         std::cout << " 6. View orders by deadline\n";
-        std::cout << " 7. Shortest path between two places\n";
-        std::cout << " 8. Build delivery route\n";
-        std::cout << " 9. Driver schedule / complete next delivery\n";
-        std::cout << "10. Cost report\n";
-        std::cout << "11. Settings (gas price, MPG, speed)\n";
+        std::cout << " 7. View orders by priority\n";
+        std::cout << " 8. Undo last change\n";
+        std::cout << " 9. Shortest path between two places\n";
+        std::cout << "10. Build delivery route\n";
+        std::cout << "11. Driver schedule / complete next delivery\n";
+        std::cout << "12. Cost report\n";
+        std::cout << "13. Settings (gas price, MPG, speed)\n";
         std::cout << " 0. Exit\n";
     }
 
@@ -61,16 +69,7 @@ private:
         std::cout << "--- Add Order ---\n";
         std::string customer = readLine("Customer name: ");
         std::string product = readLine("Product: ");
-
-        // Destination has to be a town on the map, so pick it from a list
-        std::vector<std::string> towns = getTowns();
-        std::cout << "Destination:\n";
-        for (size_t i = 0; i < towns.size(); i++) {
-            std::cout << "  " << (i + 1) << ". " << towns[i] << "\n";
-        }
-        int townChoice = readInt("Pick a town: ", 1, static_cast<int>(towns.size()));
-        std::string destination = towns[townChoice - 1];
-
+        std::string destination = pickTown();
         int priority = readInt("Priority (1 = most urgent, 5 = least): ", 1, 5);
         std::string deadline = readDeadline("Deadline (HH:MM, 24-hour): ");
 
@@ -91,8 +90,119 @@ private:
         std::cout << "Total: " << orders.size() << " orders\n";
     }
 
+    void searchOrder() const {
+        std::cout << "--- Search Order ---\n";
+        int id = readInt("Order ID: ", 0, 999999);
+        const Order* order = deliveries.findOrder(id);
+        if (order == nullptr) {
+            std::cout << "No order with ID " << id << ".\n";
+            return;
+        }
+        std::cout << order->toString() << "\n";
+    }
+
+    void editOrder() {
+        std::cout << "--- Edit Order ---\n";
+        int id = readInt("Order ID: ", 0, 999999);
+        const Order* order = deliveries.findOrder(id);
+        if (order == nullptr) {
+            std::cout << "No order with ID " << id << ".\n";
+            return;
+        }
+        std::cout << order->toString() << "\n\n";
+
+        Order updated = *order;
+        std::cout << "What do you want to change?\n";
+        std::cout << "  1. Customer name\n";
+        std::cout << "  2. Product\n";
+        std::cout << "  3. Destination\n";
+        std::cout << "  4. Priority\n";
+        std::cout << "  5. Deadline\n";
+        std::cout << "  0. Cancel\n";
+        int field = readInt("Pick one: ", 0, 5);
+
+        switch (field) {
+            case 1: updated.customer = readLine("New customer name: "); break;
+            case 2: updated.product = readLine("New product: "); break;
+            case 3: updated.destination = pickTown(); break;
+            case 4: updated.priority = readInt("New priority (1 to 5): ", 1, 5); break;
+            case 5: updated.deadline = readDeadline("New deadline (HH:MM): "); break;
+            default:
+                std::cout << "Nothing changed.\n";
+                return;
+        }
+
+        deliveries.editOrder(id, updated);
+        std::cout << "Order #" << id << " updated:\n";
+        std::cout << deliveries.findOrder(id)->toString() << "\n";
+    }
+
+    void deleteOrder() {
+        std::cout << "--- Delete Order ---\n";
+        int id = readInt("Order ID: ", 0, 999999);
+        const Order* order = deliveries.findOrder(id);
+        if (order == nullptr) {
+            std::cout << "No order with ID " << id << ".\n";
+            return;
+        }
+        std::cout << order->toString() << "\n";
+
+        int confirm = readInt("Delete this order? (1 = yes, 0 = no): ", 0, 1);
+        if (confirm == 0) {
+            std::cout << "Nothing deleted.\n";
+            return;
+        }
+        deliveries.deleteOrder(id);
+        std::cout << "Order #" << id << " deleted. (You can undo this with option 8.)\n";
+    }
+
+    void viewByDeadline() const {
+        std::cout << "--- Orders by Deadline ---\n";
+        std::vector<Order*> orders = deliveries.ordersByDeadline();
+        if (orders.empty()) {
+            std::cout << "No orders yet.\n";
+            return;
+        }
+        for (const Order* order : orders) {
+            std::cout << order->toString() << "\n";
+        }
+    }
+
+    void viewByPriority() const {
+        std::cout << "--- Orders by Priority ---\n";
+        std::vector<const Order*> orders = deliveries.ordersByPriority();
+        if (orders.empty()) {
+            std::cout << "No orders yet.\n";
+            return;
+        }
+        for (const Order* order : orders) {
+            std::cout << order->toString() << "\n";
+        }
+    }
+
+    void undoLastChange() {
+        std::cout << "--- Undo ---\n";
+        std::string message = deliveries.undo();
+        if (message.empty()) {
+            std::cout << "Nothing to undo.\n";
+        } else {
+            std::cout << message << "\n";
+        }
+    }
+
     void notBuiltYet() const {
         std::cout << "This option is not built yet. It is coming in the next milestone.\n";
+    }
+
+    // Destination has to be a town on the map, so the user picks it from a list.
+    static std::string pickTown() {
+        std::vector<std::string> towns = getTowns();
+        std::cout << "Destination:\n";
+        for (size_t i = 0; i < towns.size(); i++) {
+            std::cout << "  " << (i + 1) << ". " << towns[i] << "\n";
+        }
+        int choice = readInt("Pick a town: ", 1, static_cast<int>(towns.size()));
+        return towns[choice - 1];
     }
 
     // Keeps asking until the user types a whole number from min to max.

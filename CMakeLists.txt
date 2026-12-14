@@ -17,6 +17,10 @@ endif()
 set(CLASS_FILES
         src/Order.cpp
         src/LinkedList.cpp
+        src/OrderHashTable.cpp
+        src/DeadlineTree.cpp
+        src/UndoStack.cpp
+        src/MergeSort.cpp
         src/DeliveryManager.cpp
         src/SampleData.cpp
         src/Application.cpp
