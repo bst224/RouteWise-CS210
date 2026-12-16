@@ -1,6 +1,7 @@
 // Small test runner for RouteWise. No framework needed:
 // each check prints PASS or FAIL, and the program returns 1 if anything failed.
 
+#include "../src/ArrivalTimes.cpp"
 #include "../src/BinarySearch.cpp"
 #include "../src/CostCalculator.cpp"
 #include "../src/CustomerTreap.cpp"
@@ -524,6 +525,31 @@ void testNewSearches() {
     check(idList(manager.findByCustomer("Customer B")) == "1002", "undoing the delete brings it back to the search");
 }
 
+void testArrivalTimes() {
+    std::cout << "\nArrival times\n";
+    check(toMinutes("00:00") == 0 && toMinutes("09:30") == 570, "clock text turns into minutes");
+    check(toClock(570) == "09:30" && toClock(1439) == "23:59", "minutes turn back into clock text");
+    check(toClock(1445) == "00:05 (+1 day)", "a time past midnight shows the next day");
+
+    RoadGraph graph;
+    loadRoadMap(graph);
+    DeliveryManager manager;
+    loadSampleOrders(manager);
+    CostCalculator costs;
+    check(arrivalTimes(graph, {}, costs).empty(), "no stops means no arrival times");
+
+    Route route = bestRoute(graph, WAREHOUSE, manager.pendingTowns());
+    std::vector<int> times = arrivalTimes(graph, route.stops, costs);
+    check(times.size() == route.stops.size() && toClock(times[0]) == "09:00", "the driver leaves at 09:00");
+    check(toClock(times[1]) == "09:12" && toClock(times[6]) == "10:03", "first stop at 09:12, last stop at 10:03");
+
+    costs.setSpeed(15);
+    check(toClock(arrivalTimes(graph, route.stops, costs)[1]) == "09:24", "half the speed takes twice as long");
+
+    check(!isLate(toMinutes("10:00"), "10:00"), "arriving right at the deadline is on time");
+    check(isLate(toMinutes("10:01"), "10:00"), "one minute after the deadline is late");
+}
+
 int main() {
     std::cout << "RouteWise tests\n";
     testLinkedList();
@@ -546,6 +572,7 @@ int main() {
     testDeliveryHistory();
     testBinarySearch();
     testNewSearches();
+    testArrivalTimes();
 
     std::cout << "\n" << passed << " passed, " << failed << " failed\n";
     return failed == 0 ? 0 : 1;

@@ -10,12 +10,14 @@ RouteWise keeps track of a day's delivery orders and plans a shorter route that 
 
 ## Features
 
+- Runs in a window with buttons and a map, or in the terminal with a menu
 - Add, view, edit and delete orders, and undo the last change
 - Search by order ID, or by customer name (the start of the name is enough)
 - View orders by deadline or by priority, or show just one priority
 - Find the shortest path between two places on the road map
 - Build a delivery route that starts and ends at the warehouse
 - Driver schedule that shows the next stop and marks it delivered
+- Arrival time for every stop, with an On time or Late label (window only)
 - Delivery history that keeps every completed delivery, even if the order is deleted later
 - Cost report that compares miles, minutes and gas cost, with settings for gas price, MPG and speed
 - Input checking, so a wrong menu number, time or setting asks again instead of crashing
@@ -24,22 +26,45 @@ RouteWise keeps track of a day's delivery orders and plans a shorter route that 
 
 You need CMake 3.16+ and a C++17 compiler (GCC, Clang or MSVC).
 
-**CLion:** open the folder, pick the `routewise` configuration and click Run. Pick `routewise_tests` to run the tests.
+**CLion:** open the folder, pick a configuration at the top and click Run:
+
+- `routewise_gui` opens the window
+- `routewise` runs the terminal version
+- `routewise_tests` runs the tests
 
 **Command line:**
 
 ```
 cmake -S . -B build
 cmake --build build
+./build/routewise_gui
 ./build/routewise
 ./build/routewise_tests
 ```
 
-On Windows the programs are `build\routewise.exe` and `build\routewise_tests.exe`.
+On Windows the programs end in `.exe`, like `build\routewise_gui.exe`.
+
+The first build needs internet, because CMake downloads the two libraries that draw the window: [Dear ImGui](https://github.com/ocornut/imgui) and [GLFW](https://www.glfw.org). They are only used for the window. All the data structures and algorithms are our own. To build without the window and without downloading anything, use `cmake -S . -B build -DROUTEWISE_GUI=OFF`.
 
 The program starts with a built-in road map (the warehouse and 6 towns in East County San Diego) and 6 sample orders, so every option works right away.
 
-## Menu
+## The window
+
+| Tab | What it does |
+|---|---|
+| Orders | Search, sort, show one priority, add, edit and delete |
+| Route Map | Build the route, see it on the map, and find the shortest path between two places |
+| Driver | Next stop, arrival times, and the Mark delivered button |
+| Delivery History | Every completed delivery |
+| Costs and Settings | Cost report, gas price, MPG and speed |
+
+Undo is always at the top right. The bottom of the window says what just happened and which data structure did it.
+
+The window and the menu use the same classes, so they give the same results.
+
+**Arrival times:** the driver always leaves at 09:00. It doesn't use the computer's clock. Arrival is 09:00 plus the miles driven so far divided by the average speed. A stop is late if the driver gets there after an order's deadline.
+
+## Terminal menu
 
 ```
  1. Add order                              8. Undo last change
@@ -133,7 +158,7 @@ Warehouse -> La Mesa -> Spring Valley
 
 ## Tests
 
-`tests/test.cpp` prints PASS or FAIL for every check and returns 1 if anything fails. There are 149 checks, all passing. They cover:
+`tests/test.cpp` prints PASS or FAIL for every check and returns 1 if anything fails. There are 158 checks, all passing. They cover:
 
 - each data structure on its own, including empty cases, hash collisions, the tree staying balanced after 15 sorted inserts, stack and queue order, and the heap popping smallest first
 - Dijkstra's paths and miles, unknown places and a place with no roads
@@ -142,25 +167,31 @@ Warehouse -> La Mesa -> Spring Valley
 - completing deliveries until nothing is pending
 - the treap and the B-tree with 1000 orders each, and binary search with missing priorities
 - a delivered order staying in the history after it's deleted, and undoing an edit not undoing a delivery
+- arrival times, and what counts as on time or late
 - the cost math ($5.06 and 45 minutes saved), and rejecting settings of 0 or less
 
 ## Known issues and limits
 
 - Orders aren't saved. The program goes back to the 6 sample orders every time it starts.
 - Delivery history is kept in memory too, so it starts empty every time.
-- If you change orders after building the route, build it again (option 10) so the driver schedule matches.
+- If you change orders after building the route, build it again so the driver schedule matches. The window clears the old route for you. In the terminal, use option 10.
+- Arrival times don't count traffic or the time it takes to unload. A late stop only shows a warning. It doesn't change the route.
 - Undoing a delete puts the order back at the end of the list, not in its old spot.
 - Nearest neighbor is a greedy algorithm, so on other maps it might not find the shortest possible route.
-- The road map is built in. Towns and roads can't be added from the menu.
+- The road map is built in. Towns and roads can't be added in the program.
 
 ## Project layout
 
 ```
 CMakeLists.txt
 src/
-  main.cpp              starts the program
+  main.cpp              starts the terminal version
+  gui_main.cpp          opens the window
+  Gui.cpp               the window: tabs, buttons and forms
+  GuiStyle.cpp          colors, fonts and small pieces of the window
+  MapView.cpp           draws the road map
   Application.cpp       menu and input
-  DeliveryManager.cpp   order logic (the menu goes through this)
+  DeliveryManager.cpp   order logic (the menu and the window go through this)
   Order.cpp             one delivery order
   LinkedList.cpp        list of all orders
   OrderHashTable.cpp    hash table for search by ID
@@ -175,9 +206,10 @@ src/
   MinHeap.cpp           min-heap used by Dijkstra
   RoutePlanner.cpp      Dijkstra and nearest neighbor
   CostCalculator.cpp    miles to minutes and gas cost
+  ArrivalTimes.cpp      arrival time at each stop
   SampleData.cpp        built-in road map and sample orders
 tests/
   test.cpp              small test runner
 ```
 
-Each class is in its own `.cpp` file. `main.cpp` and `test.cpp` include the class files they need, so there are no separate header files.
+Each class is in its own `.cpp` file. `main.cpp`, `gui_main.cpp` and `test.cpp` include the class files they need, so there are no separate header files.
