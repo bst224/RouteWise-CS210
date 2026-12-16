@@ -1,6 +1,9 @@
 #pragma once
 
+#include "BinarySearch.cpp"
+#include "CustomerTreap.cpp"
 #include "DeadlineTree.cpp"
+#include "DeliveryHistory.cpp"
 #include "LinkedList.cpp"
 #include "MergeSort.cpp"
 #include "Order.cpp"
@@ -12,8 +15,9 @@
 
 // Handles everything to do with orders.
 // The menu talks to this class instead of touching the data structures.
-// Every order lives in the linked list. The hash table and the tree only hold
-// pointers to it, and this class keeps all three in sync on every change.
+// Every order lives in the linked list. The hash table, the deadline tree and the
+// customer treap only hold pointers to it, and this class keeps all four in sync.
+// The delivery history is separate: it keeps its own copy of each delivered order.
 class DeliveryManager {
 public:
     // Adds a new order and gives it the next free ID. Returns the new ID.
@@ -51,6 +55,11 @@ public:
     // Finds an order by ID using the hash table. Returns nullptr if not found.
     const Order* findOrder(int id) const {
         return table.find(id);
+    }
+
+    // Finds orders by customer name, or the start of it, using the treap.
+    std::vector<const Order*> findByCustomer(const std::string& name) const {
+        return customers.findByName(name);
     }
 
     // Replaces an order's details with the ones in updated (the ID stays the same).
@@ -120,6 +129,15 @@ public:
         return result;
     }
 
+    // Only the orders with this priority. Binary search finds where they start and end
+    // in the sorted list, so the other orders are skipped.
+    std::vector<const Order*> ordersWithPriority(int priority) const {
+        std::vector<const Order*> sorted = ordersByPriority();
+        int start = firstWithPriority(sorted, priority);
+        int end = firstWithPriority(sorted, priority + 1);
+        return std::vector<const Order*>(sorted.begin() + start, sorted.begin() + end);
+    }
+
     // Towns that still have pending orders, each one once, in the order the orders came in.
     std::vector<std::string> pendingTowns() const {
         std::vector<std::string> towns;
@@ -131,16 +149,22 @@ public:
         return towns;
     }
 
-    // Marks every pending order going to this town as delivered. Returns how many there were.
+    // Marks every pending order going to this town as delivered and saves it in the
+    // delivery history. Returns how many there were.
     int markDeliveredAt(const std::string& town) {
         int marked = 0;
         for (Order* order : tree.inOrder()) {
             if (order->destination == town && !order->delivered) {
                 order->delivered = true;
+                history.insert(*order);
                 marked++;
             }
         }
         return marked;
+    }
+
+    const DeliveryHistory& getHistory() const {
+        return history;
     }
 
     const LinkedList& getOrders() const {
@@ -165,6 +189,8 @@ private:
     LinkedList orders;
     OrderHashTable table;
     DeadlineTree tree;
+    CustomerTreap customers;
+    DeliveryHistory history;
     UndoStack undoStack;
     int nextId = 1001;
 
@@ -177,31 +203,35 @@ private:
         return false;
     }
 
-    // Puts an order into all three structures.
+    // Puts an order into the list, the table and both trees.
     void store(const Order& order) {
         Order* stored = orders.append(order);
         table.insert(stored);
         tree.insert(stored);
+        customers.insert(stored);
     }
 
-    // Takes an order out of all three structures. The tree goes first,
-    // because it needs the order's values to find it.
+    // Takes an order out of the same four places. The trees go first,
+    // because they need the order's values to find it.
     void unstore(int id) {
         Order* order = table.find(id);
         tree.remove(*order);
+        customers.remove(*order);
         table.remove(id);
         orders.removeById(id);
     }
 
-    // Copies new details into an order and moves it to its new spot in the tree.
+    // Copies new details into an order and moves it to its new spot in both trees.
+    // The delivered status stays as it is, so undoing an edit can't undo a delivery.
     void replaceDetails(Order* order, const Order& details) {
         tree.remove(*order);
+        customers.remove(*order);
         order->customer = details.customer;
         order->destination = details.destination;
         order->product = details.product;
         order->priority = details.priority;
         order->deadline = details.deadline;
-        order->delivered = details.delivered;
         tree.insert(order);
+        customers.insert(order);
     }
 };

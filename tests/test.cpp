@@ -1,8 +1,11 @@
 // Small test runner for RouteWise. No framework needed:
 // each check prints PASS or FAIL, and the program returns 1 if anything failed.
 
+#include "../src/BinarySearch.cpp"
 #include "../src/CostCalculator.cpp"
+#include "../src/CustomerTreap.cpp"
 #include "../src/DeadlineTree.cpp"
+#include "../src/DeliveryHistory.cpp"
 #include "../src/DeliveryManager.cpp"
 #include "../src/DeliveryQueue.cpp"
 #include "../src/LinkedList.cpp"
@@ -399,6 +402,128 @@ void testCosts() {
     check(closeTo(costs.gasCost(50), 10), "new settings are used (50 mi / 25 MPG * $5)");
 }
 
+void testCustomerTreap() {
+    std::cout << "\n[CustomerTreap]\n";
+    CustomerTreap treap;
+    check(treap.size() == 0 && treap.findByName("Ana").empty(), "new treap is empty");
+
+    Order a = makeOrder(1, "Santee");      a.customer = "Maria Lopez";
+    Order b = makeOrder(2, "El Cajon");    b.customer = "Ben";
+    Order c = makeOrder(3, "La Mesa");     c.customer = "mark";
+    Order d = makeOrder(4, "Lakeside");    d.customer = "Zoe";
+    Order e = makeOrder(5, "Lemon Grove"); e.customer = "Maria Lopez";
+    for (Order* order : {&e, &d, &c, &b, &a}) {
+        treap.insert(order);
+    }
+    check(idList(treap.findByName("Maria Lopez")) == "1 5", "finds both orders from the same customer");
+    check(idList(treap.findByName("mar")) == "1 5 3", "start of a name works in any case, in name order");
+    check(treap.findByName("Maria Lopez Jr").empty() && treap.findByName("Nina").empty(), "missing names find nothing");
+    check(idList(treap.findByName("")) == "2 1 5 3 4", "the whole treap is in name order");
+
+    check(treap.remove(a) && idList(treap.findByName("Maria")) == "5", "removing one keeps the other with the same name");
+    check(!treap.remove(a) && treap.size() == 4, "removing it again fails");
+
+    // 1000 customers added already sorted: a plain BST would be 1000 levels tall
+    CustomerTreap big;
+    std::vector<Order> orders;
+    for (int i = 0; i < 1000; i++) {
+        orders.push_back(makeOrder(10000 + i, "Santee"));
+        orders[i].customer = "Customer " + std::to_string(10000 + i);
+    }
+    for (Order& order : orders) {
+        big.insert(&order);
+    }
+    check(big.height() < 40, "1000 sorted inserts stay under 40 levels");
+    check(big.isHeap(), "bigger random numbers are on top");
+
+    bool allRemoved = true;
+    for (int i = 0; i < 1000; i += 2) {
+        allRemoved = big.remove(orders[i]) && allRemoved;
+    }
+    check(allRemoved && big.size() == 500 && big.isHeap(), "still a heap after removing 500");
+    bool rightOnes = true;
+    for (int i = 0; i < 1000; i++) {
+        bool found = !big.findByName(orders[i].customer).empty();
+        rightOnes = rightOnes && found == (i % 2 == 1);
+    }
+    check(rightOnes, "the other 500 are still found");
+}
+
+void testDeliveryHistory() {
+    std::cout << "\n[DeliveryHistory]\n";
+    DeliveryHistory history;
+    check(history.isEmpty() && history.height() == 0 && history.find(1) == nullptr, "new history is empty");
+
+    for (int id : {3, 1, 2}) {
+        history.insert(makeOrder(id, "Santee"));
+    }
+    check(history.height() == 1 && idList(history.inOrder()) == "1 2 3", "3 orders fit in one node, sorted");
+    history.insert(makeOrder(4, "Santee"));
+    check(history.height() == 2 && idList(history.inOrder()) == "1 2 3 4", "the 4th order splits the root");
+    check(!history.insert(makeOrder(2, "La Mesa")) && history.size() == 4, "duplicate id is rejected");
+
+    // 1000 orders in a mixed-up order (7 and 1000 share no factors, so every id comes up once)
+    DeliveryHistory big;
+    for (int i = 0; i < 1000; i++) {
+        big.insert(makeOrder(i * 7 % 1000 + 1, "Lakeside"));
+    }
+    bool sorted = big.size() == 1000;
+    std::vector<const Order*> all = big.inOrder();
+    for (int i = 0; i < 1000; i++) {
+        sorted = sorted && all[i]->id == i + 1 && big.find(i + 1) == all[i];
+    }
+    check(sorted, "1000 orders are all found and sorted by id");
+    check(big.height() <= 10, "1000 orders take 10 levels or less");
+    check(big.find(0) == nullptr && big.find(1001) == nullptr, "missing ids are not found");
+}
+
+void testBinarySearch() {
+    std::cout << "\n[BinarySearch]\n";
+    std::vector<const Order*> sorted;
+    check(firstWithPriority(sorted, 1) == 0, "empty list returns 0");
+
+    Order orders[5];
+    int priorities[] = {1, 2, 2, 2, 5};
+    for (int i = 0; i < 5; i++) {
+        orders[i].priority = priorities[i];
+        sorted.push_back(&orders[i]);
+    }
+    check(firstWithPriority(sorted, 1) == 0, "priority 1 starts at the front");
+    check(firstWithPriority(sorted, 2) == 1, "finds the first of three priority 2 orders");
+    check(firstWithPriority(sorted, 3) == 4, "a missing priority gives the next one");
+    check(firstWithPriority(sorted, 6) == 5, "past the end gives the size");
+}
+
+void testNewSearches() {
+    std::cout << "\n[Customer search, priority filter and history together]\n";
+    DeliveryManager manager;
+    loadSampleOrders(manager);
+    check(idList(manager.findByCustomer("customer b")) == "1002", "finds Customer B");
+    check(idList(manager.ordersWithPriority(2)) == "1001 1006", "priority 2 orders, earliest deadline first");
+    check(manager.ordersWithPriority(5).empty(), "no priority 5 orders");
+
+    Order changed = *manager.findOrder(1002);
+    changed.customer = "Nina";
+    manager.editOrder(1002, changed);
+    check(idList(manager.findByCustomer("Nina")) == "1002" && manager.findByCustomer("Customer B").empty(),
+          "customer search follows an edit");
+
+    check(manager.getHistory().isEmpty(), "history starts empty");
+    manager.markDeliveredAt("El Cajon");
+    check(manager.getHistory().size() == 1 && manager.getHistory().find(1002)->delivered, "a delivery is saved in the history");
+
+    manager.undo();
+    check(manager.findOrder(1002)->customer == "Customer B" && manager.findOrder(1002)->delivered,
+          "undoing an edit doesn't undo the delivery");
+    check(idList(manager.findByCustomer("Customer B")) == "1002", "customer search follows the undo");
+
+    manager.deleteOrder(1002);
+    check(manager.findByCustomer("Customer B").empty() && manager.getHistory().find(1002) != nullptr,
+          "a deleted order leaves the search but stays in the history");
+    manager.undo();
+    check(idList(manager.findByCustomer("Customer B")) == "1002", "undoing the delete brings it back to the search");
+}
+
 int main() {
     std::cout << "RouteWise tests\n";
     testLinkedList();
@@ -417,6 +542,10 @@ int main() {
     testDeliveryQueue();
     testDeliveries();
     testCosts();
+    testCustomerTreap();
+    testDeliveryHistory();
+    testBinarySearch();
+    testNewSearches();
 
     std::cout << "\n" << passed << " passed, " << failed << " failed\n";
     return failed == 0 ? 0 : 1;

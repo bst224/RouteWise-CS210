@@ -19,6 +19,8 @@ set(CLASS_FILES
         src/LinkedList.cpp
         src/OrderHashTable.cpp
         src/DeadlineTree.cpp
+        src/CustomerTreap.cpp
+        src/DeliveryHistory.cpp
         src/DeliveryQueue.cpp
         src/RoadGraph.cpp
         src/MinHeap.cpp
@@ -26,6 +28,7 @@ set(CLASS_FILES
         src/CostCalculator.cpp
         src/UndoStack.cpp
         src/MergeSort.cpp
+        src/BinarySearch.cpp
         src/DeliveryManager.cpp
         src/SampleData.cpp
         src/Application.cpp

@@ -29,7 +29,7 @@ public:
 
         while (true) {
             printMenu();
-            int choice = readInt("Enter choice: ", 0, 13);
+            int choice = readInt("Enter choice: ", 0, 14);
             std::cout << "\n";
 
             switch (choice) {
@@ -46,6 +46,7 @@ public:
                 case 11: driverSchedule(); break;
                 case 12: costReport(); break;
                 case 13: settings(); break;
+                case 14: deliveryHistory(); break;
                 case 0:
                     std::cout << "Goodbye!\n";
                     return;
@@ -65,7 +66,7 @@ private:
                   << "   Completed: " << deliveries.countDelivered() << "\n\n";
         std::cout << " 1. Add order\n";
         std::cout << " 2. View all orders\n";
-        std::cout << " 3. Search order by ID\n";
+        std::cout << " 3. Search orders (by ID or customer)\n";
         std::cout << " 4. Edit order\n";
         std::cout << " 5. Delete order\n";
         std::cout << " 6. View orders by deadline\n";
@@ -76,6 +77,7 @@ private:
         std::cout << "11. Driver schedule / complete next delivery\n";
         std::cout << "12. Cost report\n";
         std::cout << "13. Settings (gas price, MPG, speed)\n";
+        std::cout << "14. Delivery history\n";
         std::cout << " 0. Exit\n";
     }
 
@@ -105,14 +107,48 @@ private:
     }
 
     void searchOrder() const {
-        std::cout << "--- Search Order ---\n";
+        std::cout << "--- Search Orders ---\n";
+        std::cout << "  1. By order ID\n";
+        std::cout << "  2. By customer name\n";
+        std::cout << "  0. Back\n";
+        int choice = readInt("Pick one: ", 0, 2);
+        if (choice == 1) {
+            searchById();
+        } else if (choice == 2) {
+            searchByCustomer();
+        }
+    }
+
+    void searchById() const {
         int id = readInt("Order ID: ", 0, 999999);
         const Order* order = deliveries.findOrder(id);
-        if (order == nullptr) {
-            std::cout << "No order with ID " << id << ".\n";
+        if (order != nullptr) {
+            std::cout << order->toString() << "\n";
             return;
         }
-        std::cout << order->toString() << "\n";
+
+        // It may have been deleted after it was delivered, so check the history too
+        const Order* record = deliveries.getHistory().find(id);
+        if (record != nullptr) {
+            std::cout << "This order was deleted, but it is in the delivery history:\n";
+            std::cout << record->toString() << "\n";
+            return;
+        }
+        std::cout << "No order with ID " << id << ".\n";
+    }
+
+    // For when a customer calls and doesn't know their order number.
+    void searchByCustomer() const {
+        std::string name = readLine("Customer name (or the start of it): ");
+        std::vector<const Order*> found = deliveries.findByCustomer(name);
+        if (found.empty()) {
+            std::cout << "No orders for \"" << name << "\".\n";
+            return;
+        }
+        for (const Order* order : found) {
+            std::cout << order->toString() << "\n";
+        }
+        std::cout << "Found " << found.size() << " order(s).\n";
     }
 
     void editOrder() {
@@ -184,9 +220,11 @@ private:
 
     void viewByPriority() const {
         std::cout << "--- Orders by Priority ---\n";
-        std::vector<const Order*> orders = deliveries.ordersByPriority();
+        int priority = readInt("Which priority? (1 to 5, 0 = all): ", 0, 5);
+        std::vector<const Order*> orders = priority == 0 ? deliveries.ordersByPriority()
+                                                         : deliveries.ordersWithPriority(priority);
         if (orders.empty()) {
-            std::cout << "No orders yet.\n";
+            std::cout << "No orders to show.\n";
             return;
         }
         for (const Order* order : orders) {
@@ -274,6 +312,20 @@ private:
         } else {
             std::cout << "Next stop: " << schedule.peek() << "\n";
         }
+    }
+
+    // Every delivery completed so far, even if the order was deleted later.
+    void deliveryHistory() const {
+        std::cout << "--- Delivery History ---\n";
+        const DeliveryHistory& history = deliveries.getHistory();
+        if (history.isEmpty()) {
+            std::cout << "Nothing has been delivered yet.\n";
+            return;
+        }
+        for (const Order* order : history.inOrder()) {
+            std::cout << order->toString() << "\n";
+        }
+        std::cout << "Total: " << history.size() << " delivered\n";
     }
 
     void costReport() const {
