@@ -1,6 +1,6 @@
 # RouteWise
 
-A delivery route planner for small businesses. CS 210 Data Structures final project, written in C++17.
+A delivery route planner for small businesses of many kinds with delivery options. CS 210 Data Structures final project, written in C++17.
 
 ## Problem
 
